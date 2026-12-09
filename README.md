@@ -1,9 +1,151 @@
 # Attribute-conditional uncertainty and decoding for LLMs
 
+TODO: Author One*, Author Two*, Author Three
+
+| **[Abstract](#abstract)**
+| **[Citation](#citation)**
+| **[Requirements](#requirements)**
+| **[Installation](#installation)**
+| **[Tutorial](#tutorial)**
+| **[Codebase](#codebase)**
+
+[![arXiv](https://img.shields.io/badge/arXiv-XXXX.XXXXX-b31b1b.svg)](https://arxiv.org/abs/XXXX.XXXXX)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
+[![PyTorch](https://img.shields.io/badge/PyTorch-2.6+-red.svg)](https://pytorch.org/get-started/locally/)
+[![License](https://img.shields.io/badge/License-TODO-blue.svg)](LICENSE)
+[![Maintenance](https://img.shields.io/badge/Maintained%3F-yes-green.svg)](https://github.com/laefrost/stpw_uncertainty/graphs/commit-activity)
+
+## Abstract
+
+TODO: paper abstract. The paragraph below is the old repository description, standing in until then.
+
 Token-level uncertainty estimation and decoding strategies built on two embedding
 spaces of a generation step's alternative continuations: a **meaning** space (do two
 continuations say the same thing?) and an **attribute** space (are they about the same
-attribute?). The repository contains
+attribute?).
+
+## Citation
+
+```
+@misc{TODO,
+      title={TODO},
+      author={TODO},
+      year={TODO},
+      eprint={TODO},
+      archivePrefix={arXiv},
+      primaryClass={TODO},
+      url={https://arxiv.org/abs/TODO},
+}
+```
+
+## Requirements
+
+### Hardware Dependencies
+
+The generating LLM is loaded with `device_map="auto"` in half precision (float16 or
+bfloat16, depending on the model family), so a CUDA GPU that holds the model is
+expected. `models/llm.py` has loading paths for the Mistral, Qwen, Llama, Phi, gpt-oss
+and Gemma families; the examples below use `mistralai/Mistral-7B-Instruct-v0.3`.
+
+The sentence encoders and the NLI model run on the GPU when one is available and take
+half precision with `--emb_fp16` / `--nli_fp16`.
+
+### Software Dependencies
+
+Dependencies for this code include Python >= 3.10 (developed on 3.14) and PyTorch >= 2.6.
+
+In `requirements.txt`, we list the minimum versions for all Python packages.
+
+## Installation
+
+Install the PyTorch build matching your CUDA toolkit first
+([https://pytorch.org/get-started/locally/](https://pytorch.org/get-started/locally/)),
+then the remaining dependencies at the root folder of this repository:
+
+```bash
+pip install -r requirements.txt
+python -c "import nltk; nltk.download('punkt_tab'); nltk.download('stopwords')"
+python -m spacy download en_core_web_sm   # generate_nli_pairs.py and the LongFact topic field
+```
+
+`utils/subsequences.py` switches on `torch.use_deterministic_algorithms(True)` at
+import, so on CUDA set `CUBLAS_WORKSPACE_CONFIG=:4096:8` before running anything.
+
+Our experiments rely on Hugging Face for all models and for TriviaQA, which are
+downloaded upon first execution. For gated models such as Mistral, request access on
+the model's Hugging Face page and log in with `hf auth login` (or set the environment
+variable `HF_TOKEN`). The LongFact prompts are downloaded from the
+[long-form-factuality](https://github.com/google-deepmind/long-form-factuality)
+repository upon first execution, and the FactScore biography entities ship with this
+repository in `data/prompt_entities.txt`.
+
+## Tutorial
+
+Every file a run reads or writes is named `<exp_name>_<dataset>_<...>.pkl`, so a
+directory prefix on `--exp_name` moves them together. The options of all three scripts
+come from one parser (`utils/utils.py`); each script reads the ones it needs.
+
+Stage 2 and the decoders take a meaning encoder and an attribute encoder. Any
+SentenceTransformer id or directory works; *Finetuning the encoders* describes how
+the two used here are trained.
+
+### Stage 1: Sampling Answers
+
+One answer per prompt at temperature 0.1, every step's top-`k`
+logits stored (`--store_top_k`, default 100):
+
+```bash
+python generate_answers.py --model_id mistralai/Mistral-7B-Instruct-v0.3 \
+    --dataset factscore_bio --task_type bio --num_samples 200 --exp_name runs/mistral
+# -> runs/mistral_factscore_bio_generations.pkl
+```
+
+### Stage 2: Scoring Uncertainty
+
+Score the generations with the meaning encoder, the attribute
+encoder and the NLI model:
+
+```bash
+python compute_uncertainty.py --model_id mistralai/Mistral-7B-Instruct-v0.3 \
+    --dataset factscore_bio --task_type bio --exp_name runs/mistral --n 10 \
+    --emb_model_id <meaning encoder> --emb_model_id_deltas <attribute encoder> \
+    --ellm_model_id microsoft/deberta-large-mnli --se_transitive_closure --emb_fp16 --nli_fp16
+# -> runs/mistral_factscore_bio_uqs.pkl, _nli_clusters.pkl, _timings.csv
+```
+
+`--model_id` must be the model that produced the generations (its tokenizer rebuilds
+the alternatives). `--task_type bio` embeds the question plus the last sentence of each
+alternative; `qa` embeds the question plus the whole decoded alternative. The VNE grid
+is set by `--vne_grid_gammas`, `--vne_grid_attribute_gammas` and `--vne_grid_targeted`
+(see *Metric grid*); `--use_uniform` weights the alternatives uniformly inside the VNE
+estimators and writes `_uqs_uniform.pkl`; `--reuse_nli_clusters` reloads SE's classes
+(and the NLI baselines' relations) from the cache instead of running the NLI model
+again; `--limit N` scores the first `N` generations. `--baselines` and
+`--emb_baselines` add the published estimators (*Baselines*), and `--function_masking`
+gives SE and the baselines the function-word treatment of the method
+(*Function words in every method*).
+
+### Decoding
+
+One answer per prompt under a decoding strategy:
+
+```bash
+python decode_answers.py --model_id mistralai/Mistral-7B-Instruct-v0.3 \
+    --dataset factscore_bio --task_type bio --num_samples 200 --exp_name runs/mistral \
+    --emb_model_id <meaning encoder> --emb_model_id_deltas <attribute encoder> \
+    --decoding_strategy mbr --top_n 20
+# -> runs/mistral_factscore_bio_mbr_generations.pkl
+```
+
+`--decoding_strategy` is one of `mbr`, `mbr_original`, `mbr_attr`, `cond_beam`,
+`cond_beam_attr`, `sem_beam`, `greedy`, `sampling`, `beam`, `dola`, `contrastive`;
+`python decode_answers.py --help` documents every strategy's options.
+
+## Codebase
+
+### Repository Structure
+
+The repository has three parts:
 
 * **Post-hoc uncertainty** (`compute_uncertainty.py`): for every step of a stored
   generation, the top-`n` alternative next tokens are embedded twice and the
@@ -23,8 +165,6 @@ attribute?). The repository contains
 * **Encoder finetuning** (`generate_nli_pairs.py`, `finetune_embedding.py`): the
   NLI-labelled prefix pairs and the training runs that turn a sentence encoder into the
   attribute encoder, the meaning encoder, or one two-view encoder carrying both.
-
-## Layout
 
 ```
 generate_answers.py       stage 1: sample one answer per prompt, store per-step top-k logits
@@ -72,70 +212,7 @@ finetuning/
 data/prompt_entities.txt  the FactScore biography entities
 ```
 
-## Setup
-
-```bash
-pip install -r requirements.txt
-python -c "import nltk; nltk.download('punkt_tab'); nltk.download('stopwords')"
-python -m spacy download en_core_web_sm   # generate_nli_pairs.py only
-```
-
-`utils/subsequences.py` switches on `torch.use_deterministic_algorithms(True)` at
-import, so on CUDA set `CUBLAS_WORKSPACE_CONFIG=:4096:8` before running anything.
-
-## Running
-
-Every file a run reads or writes is named `<exp_name>_<dataset>_<...>.pkl`, so a
-directory prefix on `--exp_name` moves them together. The options of all three scripts
-come from one parser (`utils/utils.py`); each script reads the ones it needs.
-
-**Stage 1, sampling.** One answer per prompt at temperature 0.1, every step's top-`k`
-logits stored (`--store_top_k`, default 100):
-
-```bash
-python generate_answers.py --model_id mistralai/Mistral-7B-Instruct-v0.3 \
-    --dataset factscore_bio --task_type bio --num_samples 200 --exp_name runs/mistral
-# -> runs/mistral_factscore_bio_generations.pkl
-```
-
-**Stage 2, uncertainty.** Score the generations with the meaning encoder, the attribute
-encoder and the NLI model:
-
-```bash
-python compute_uncertainty.py --model_id mistralai/Mistral-7B-Instruct-v0.3 \
-    --dataset factscore_bio --task_type bio --exp_name runs/mistral --n 10 \
-    --emb_model_id <meaning encoder> --emb_model_id_deltas <attribute encoder> \
-    --ellm_model_id microsoft/deberta-large-mnli --se_transitive_closure --emb_fp16 --nli_fp16
-# -> runs/mistral_factscore_bio_uqs.pkl, _nli_clusters.pkl, _timings.csv
-```
-
-`--model_id` must be the model that produced the generations (its tokenizer rebuilds
-the alternatives). `--task_type bio` embeds the question plus the last sentence of each
-alternative; `qa` embeds the question plus the whole decoded alternative. The VNE grid
-is set by `--vne_grid_gammas`, `--vne_grid_attribute_gammas` and `--vne_grid_targeted`
-(see *Metric grid*); `--use_uniform` weights the alternatives uniformly inside the VNE
-estimators and writes `_uqs_uniform.pkl`; `--reuse_nli_clusters` reloads SE's classes
-(and the NLI baselines' relations) from the cache instead of running the NLI model
-again; `--limit N` scores the first `N` generations. `--baselines` and
-`--emb_baselines` add the published estimators (*Baselines*), and `--function_masking`
-gives SE and the baselines the function-word treatment of the method
-(*Function words in every method*).
-
-**Decoding.** One answer per prompt under a decoding strategy:
-
-```bash
-python decode_answers.py --model_id mistralai/Mistral-7B-Instruct-v0.3 \
-    --dataset factscore_bio --task_type bio --num_samples 200 --exp_name runs/mistral \
-    --emb_model_id <meaning encoder> --emb_model_id_deltas <attribute encoder> \
-    --decoding_strategy mbr --top_n 20
-# -> runs/mistral_factscore_bio_mbr_generations.pkl
-```
-
-`--decoding_strategy` is one of `mbr`, `mbr_original`, `mbr_attr`, `cond_beam`,
-`cond_beam_attr`, `sem_beam`, `greedy`, `sampling`, `beam`, `dola`, `contrastive`;
-`python decode_answers.py --help` documents every strategy's options.
-
-## Reproducing the reported configuration
+### Reproducing the Experiments
 
 The scores reported in the paper are the VNE config with the meaning kernel
 RBF(γ = 1), the attribute kernel RBF(γ = 7) and the function-word mode `low`,
@@ -196,7 +273,7 @@ run; a pair with equal widths is stored without the `gamma_attribute` key. `BASE
 baselines `greedy`, `sampling`, `beam`, `dola` and `contrastive` ignore the kernels.
 The LongFact runs use `DATASET=longfact_objects` with the same settings.
 
-## Generation files (the input of `compute_uncertainty.py`)
+### Generation files (the input of `compute_uncertainty.py`)
 
 `<exp_name>_<dataset>_generations.pkl` is a pickled `list` with one `dict` per prompt,
 exactly as `generate_answers.py` writes it:
@@ -239,7 +316,7 @@ or a bare `(vocab,)` tensor, which the same reader accepts.
 `generated_text`, `step_sequences`, `gen_ids`, `gen_tokens` and `gen_words`; every
 other key is ignored.
 
-### Decoding records
+#### Decoding records
 
 `decode_answers.py` writes `<exp_name>_<dataset>_<strategy>_generations.pkl` in the
 same outer format (`example`, `topic`, `generated_text`, `gen_ids`, `gen_tokens`,
@@ -253,7 +330,7 @@ extra fields, with the candidate ids / texts / per-alternative risks under
 `--keep_alternatives` -- rather than logit records. The baselines record no steps
 unless `--record_risk` or `--keep_alternatives` asks for a replay pass.
 
-## Output files
+### Output files
 
 `<exp_name>_<dataset>_uqs.pkl` (`_uqs_uniform.pkl` under `--use_uniform`, then
 `_fw-low` / `_fw-none-low` under `--function_masking low` / `none low`) is a pickled
@@ -305,7 +382,7 @@ divided by `log n` and lie in `[0, 1]`. A `seq_tokens` entry
 relations per generation (`--reuse_nli_clusters` reads it; relations it lacks are derived
 and added), `<exp_name>_<dataset>_timings.csv` the per-stage timings.
 
-## Method
+### Method
 
 **Alternatives.** At step `i` the `n` most probable next tokens under the stored
 distribution are the alternatives `x_1..x_n`, with probabilities `p` renormalised over
@@ -375,7 +452,7 @@ Shannon entropies of the class masses. `--se_cluster_mode all_pairs` (default) w
 first; `uq.sh` passes it) is the construction the results were produced with;
 `representatives` is the official `SemanticClassesCalculator`.
 
-## Baselines
+### Baselines
 
 `--baselines ccp semantic_density kle token_sar` (or `all`) scores four published
 estimators next to the method. All four were defined for whole answers or claims; here
@@ -473,7 +550,7 @@ run through `model.generate`; `dola` and `contrastive` run the reference
 implementations from their `custom_generate` repositories (`transformers-community/dola`,
 `transformers-community/contrastive-search`).
 
-## Finetuning the encoders
+### Finetuning the encoders
 
 The meaning and attribute encoders are sentence-transformers finetuned on pairs of a
 sentence prefix and the same prefix with its last word swapped -- the situation the
@@ -534,7 +611,7 @@ Gemma encoders get the `Classification` prompt on every training and evaluation 
 matching `models/embedders.py`. `--data_dir` points at any directory holding
 `train.jsonl` / `val.jsonl` / `test.jsonl` (default `finetuning/data/<approach>`).
 
-## Encoders
+### Encoders
 
 Any SentenceTransformer id or directory works for `--emb_model_id` /
 `--emb_model_id_deltas`. A checkpoint whose path contains `tune` and `nested` or

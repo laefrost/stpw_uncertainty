@@ -96,8 +96,9 @@ python decode_answers.py --model_id mistralai/Mistral-7B-Instruct-v0.3 \
 
 The [README](https://github.com/laefrost/stpw_uncertainty#readme) is the full reference:
 
-- [Running the three stages](https://github.com/laefrost/stpw_uncertainty#running)
-- [Reproducing the reported configuration](https://github.com/laefrost/stpw_uncertainty#reproducing-the-reported-configuration)
+- [Requirements](https://github.com/laefrost/stpw_uncertainty#requirements) and [installation](https://github.com/laefrost/stpw_uncertainty#installation)
+- [Tutorial: running the three stages](https://github.com/laefrost/stpw_uncertainty#tutorial)
+- [Reproducing the experiments](https://github.com/laefrost/stpw_uncertainty#reproducing-the-experiments)
 - [Generation file format](https://github.com/laefrost/stpw_uncertainty#generation-files-the-input-of-compute_uncertaintypy)
 - [Output file format](https://github.com/laefrost/stpw_uncertainty#output-files)
 - [Method details, token-type masks and the metric grid](https://github.com/laefrost/stpw_uncertainty#method)
