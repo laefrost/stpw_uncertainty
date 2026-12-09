@@ -1,0 +1,3 @@
+title: Attribute-conditional uncertainty and decoding for LLMs
+description: Token-level uncertainty estimation and decoding from a meaning space and an attribute space over a generation step's alternatives
+theme: jekyll-theme-cayman
