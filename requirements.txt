@@ -1,0 +1,38 @@
+# Python >= 3.10 (developed on 3.14).
+#
+#   pip install -r requirements.txt
+#   python -c "import nltk; nltk.download('punkt_tab'); nltk.download('stopwords')"
+#   python -m spacy download en_core_web_sm      # generate_nli_pairs.py (and the LongFact topic field)
+#
+# PyTorch: install the build matching your CUDA toolkit first
+# (https://pytorch.org/get-started/locally/); the pin below is the CPU/default wheel.
+torch>=2.6
+
+# --- Hugging Face / modeling stack ---
+transformers>=5.12
+sentence-transformers>=5.5
+tokenizers>=0.22
+safetensors>=0.8
+huggingface-hub>=1.20
+accelerate>=1.14
+peft>=0.19
+datasets>=5.0
+packaging
+
+# --- Scientific / ML ---
+numpy>=2.0
+scipy>=1.15
+scikit-learn>=1.6
+pandas>=2.2
+
+# --- NLP ---
+nltk>=3.9
+spacy>=3.8          # generate_nli_pairs.py; LongFact topic extraction (utils/data.py)
+lemminflect>=0.2    # generate_nli_pairs.py: inflecting WordNet substitutes
+sentencepiece>=0.2
+protobuf
+
+# --- Utilities ---
+requests
+certifi
+pytest               # tests/
